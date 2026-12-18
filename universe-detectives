@@ -1,0 +1,428 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>우주 수사대 - 3D 우주 탐험</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#020611;color:white;font-family:Arial,sans-serif}
+canvas{display:block}
+#start{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:radial-gradient(#18365f,#050b19);text-align:center;padding:20px}
+.startbox{padding:30px;background:#08172b;border:1px solid #5478a5;border-radius:20px;max-width:500px}
+button{padding:12px 20px;background:#315e9e;color:white;border:1px solid #80b4ec;border-radius:8px;cursor:pointer;margin:5px}
+#hud{position:fixed;top:15px;left:15px;right:15px;pointer-events:none;display:flex;justify-content:space-between;z-index:5}
+#cross{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);color:#9bd5ff;font-size:25px}
+#hint{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:#102746;padding:12px;border-radius:8px;display:none}
+#panel{display:none;position:fixed;z-index:8;top:50%;left:50%;transform:translate(-50%,-50%);width:90%;max-width:650px;max-height:80vh;overflow:auto;padding:25px;background:#102440;border:1px solid #75a9e5;border-radius:15px}
+#panel p{line-height:1.8;color:#c8d8ed}
+.option{display:block;width:100%;text-align:left;background:#203c60}
+#mobile{display:none;position:fixed;bottom:20px;left:20px;width:110px;height:110px;border:2px solid #80baff;border-radius:50%;background:#315e9e55;z-index:6;touch-action:none}
+#stick{position:absolute;left:33px;top:33px;width:40px;height:40px;border-radius:50%;background:#9bcaff}
+#look{display:none;position:fixed;right:0;bottom:0;width:55%;height:60%;z-index:4;touch-action:none}
+@media(max-width:700px){#mobile,#look{display:block}}
+</style>
+</head>
+<body>
+
+<div id="start">
+<div class="startbox">
+<div style="font-size:60px">🌌</div>
+<h1>우주 수사대</h1>
+<h3>사라진 우주의 시작</h3>
+<p>3D 우주 정거장을 탐험하며<br>우주 탄생의 비밀을 밝혀보세요.</p>
+<button id="enter">🚀 정거장 입장</button>
+<p style="font-size:12px">PC: WASD 이동 / 마우스 회전 / E 조사<br>모바일: 조이스틱 이동 / 화면 드래그</p>
+</div>
+</div>
+
+<div id="hud">
+<div>✦ UNIVERSE DETECTIVES</div>
+<div id="stats">탐사 기록 0 / 4</div>
+</div>
+<div id="cross">+</div>
+<div id="hint">E 키를 눌러 조사하기</div>
+<div id="panel">
+<button onclick="closePanel()" style="float:right">닫기 ✕</button>
+<div id="content"></div>
+</div>
+<div id="mobile"><div id="stick"></div></div>
+<div id="look"></div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x020713);
+scene.fog=new THREE.Fog(0x020713,25,90);
+
+const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.1,150);
+camera.position.set(0,1.7,8);
+
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0x9dcaff,0x182039,2));
+const light=new THREE.PointLight(0x8bbcff,45,45);
+light.position.set(0,7,0);
+scene.add(light);
+
+const metal=new THREE.MeshStandardMaterial({color:0x344960,metalness:.8,roughness:.3});
+const dark=new THREE.MeshStandardMaterial({color:0x111e30,metalness:.7});
+const glow=new THREE.MeshStandardMaterial({color:0x4cafff,emissive:0x248aff,emissiveIntensity:2});
+
+function box(x,y,z,sx,sy,sz,mat=metal){
+const m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat);
+m.position.set(x,y,z);
+m.castShadow=true;
+scene.add(m);
+return m;
+}
+
+// 우주 정거장
+box(0,-.3,0,16,.5,38);
+box(0,4,0,16,.5,38);
+box(-8,1.8,0,.5,4,38);
+box(8,1.8,0,.5,4,38);
+box(0,1.8,-19,16,4,.5);
+box(0,1.8,19,16,4,.5);
+
+// 바닥 조명
+for(let z=-18;z<=18;z+=2){
+box(0,-.02,z,15,.025,.025,glow);
+}
+for(let z=-15;z<=15;z+=6){
+box(0,3.72,z,4,.1,.25,glow);
+}
+
+// 창문
+const glass=new THREE.MeshStandardMaterial({color:0x173c70,emissive:0x112d60,emissiveIntensity:.8});
+for(let z=-14;z<=14;z+=7){
+box(-7.73,2,z,.12,2.1,3,glass);
+box(7.73,2,z,.12,2.1,3,glass);
+}
+
+// 행성
+function planet(x,y,z,r,color){
+const m=new THREE.Mesh(
+new THREE.SphereGeometry(r,40,32),
+new THREE.MeshStandardMaterial({color,roughness:.9})
+);
+m.position.set(x,y,z);
+scene.add(m);
+}
+planet(-25,5,-48,9,0x395cae);
+planet(28,-2,-60,6,0x9b684f);
+planet(0,30,-75,4,0x7184ba);
+
+// 별
+const positions=[];
+for(let i=0;i<2500;i++){
+positions.push((Math.random()-.5)*180,(Math.random()-.5)*100,-Math.random()*110-25);
+}
+const geo=new THREE.BufferGeometry();
+geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+const stars=new THREE.Points(geo,new THREE.PointsMaterial({color:0xffffff,size:.18}));
+scene.add(stars);
+
+// 연구실
+const rooms=[
+{id:'bigbang',x:0,z:-13,color:0xff914d,name:'빅뱅 연구실'},
+{id:'steady',x:-5.8,z:1,color:0x5ac9ff,name:'정상 우주 연구실'},
+{id:'cycle',x:5.8,z:1,color:0xb48aff,name:'진동 우주 연구실'},
+{id:'lab',x:0,z:14,color:0x7cffbd,name:'증거 분석실'}
+];
+
+rooms.forEach(r=>{
+const mat=new THREE.MeshStandardMaterial({color:r.color,emissive:r.color,emissiveIntensity:.5});
+box(r.x,1.15,r.z,2.5,2.3,.7);
+box(r.x,2.05,r.z-.4,1.7,.75,.12,mat);
+box(r.x,.15,r.z,2.8,.3,1.2,dark);
+const ring=new THREE.Mesh(new THREE.TorusGeometry(1.4,.035,8,50),new THREE.MeshBasicMaterial({color:r.color}));
+ring.rotation.x=Math.PI/2;
+ring.position.set(r.x,.35,r.z);
+scene.add(ring);
+});
+
+// 연구 자료
+const info={
+bigbang:{
+title:'💥 빅뱅 이론',
+text:`<h3>우주는 어떻게 시작되었을까?</h3>
+<p>빅뱅 이론은 약 138억 년 전 우주가 매우 뜨겁고 밀도가 높은 상태에서 팽창하기 시작했다고 설명합니다.</p>
+<h3>주요 증거</h3>
+<p>① 은하의 적색편이와 우주 팽창</p>
+<p>② 약 2.725K의 우주배경복사</p>
+<p>③ 수소와 헬륨 등 가벼운 원소의 비율</p>
+<p><b>현재 과학적 지지: 매우 강함</b></p>`,
+question:'빅뱅 이론을 뒷받침하는 중요한 증거는?',
+answers:['우주배경복사','달의 위상','지구의 자전'],correct:0
+},
+steady:{
+title:'♾️ 정상 우주론',
+text:`<h3>우주는 영원히 존재했을까?</h3>
+<p>정상 우주론은 우주가 팽창하더라도 새로운 물질이 생성되어 평균 밀도를 유지한다고 주장했습니다.</p>
+<h3>주요 특징</h3>
+<p>① 우주에는 특별한 시작이 없음</p>
+<p>② 큰 규모에서 우주는 모든 시대에 비슷함</p>
+<p>③ 새로운 물질이 지속적으로 생성됨</p>
+<h3>문제점</h3>
+<p>우주배경복사와 과거 은하의 분포를 설명하는 데 어려움이 있습니다.</p>
+<p><b>현재 과학적 지지: 매우 낮음</b></p>`,
+question:'정상 우주론이 받아들여지지 않는 이유는?',
+answers:['우주배경복사 설명의 어려움','지구가 둥글기 때문','태양이 빛나기 때문'],correct:0
+},
+cycle:{
+title:'🔄 진동 우주론',
+text:`<h3>우주는 반복해서 태어날까?</h3>
+<p>진동 우주론은 우주가 팽창과 수축을 반복할 수 있다고 가정하는 이론적 모형입니다.</p>
+<h3>순환 개념</h3>
+<p>팽창 → 수축 → 바운스 → 팽창</p>
+<h3>아직 해결되지 않은 문제</h3>
+<p>현재 우주는 가속 팽창하고 있습니다. 미래에 다시 수축할지는 아직 밝혀지지 않았습니다.</p>
+<p><b>현재 과학적 지지: 가설적 연구 단계</b></p>`,
+question:'진동 우주론의 핵심 가정은?',
+answers:['팽창과 수축의 반복','항상 같은 크기','은하가 존재하지 않음'],correct:0
+}
+};
+
+let completed=new Set();
+let active=null;
+const panel=document.getElementById('panel');
+const content=document.getElementById('content');
+
+function closePanel(){
+panel.style.display='none';
+}
+window.closePanel=closePanel;
+
+function showResearch(id){
+const d=info[id];
+content.innerHTML=`
+<h2>${d.title}</h2>
+${d.text}
+<hr>
+<h3>🔬 탐사 퀴즈</h3>
+<p>${d.question}</p>
+${d.answers.map((a,i)=>`<button class="option" data-i="${i}">${i+1}. ${a}</button>`).join('')}
+<div id="result"></div>
+<button id="submit">답안 제출</button>
+<button id="done">조사 완료</button>
+`;
+let selected=-1;
+content.querySelectorAll('[data-i]').forEach(b=>{
+b.onclick=()=>{
+selected=Number(b.dataset.i);
+content.querySelectorAll('[data-i]').forEach(x=>x.style.borderColor='#48688c');
+b.style.borderColor='white';
+};
+});
+content.querySelector('#submit').onclick=()=>{
+document.getElementById('result').innerHTML=
+selected===d.correct?
+'<p style="color:#7de8b6">✓ 정답입니다!</p>':
+'<p style="color:#ffb3a3">다시 생각해 보세요.</p>';
+};
+content.querySelector('#done').onclick=()=>{
+completed.add(id);
+updateStatus();
+};
+panel.style.display='block';
+}
+
+function showLab(){
+content.innerHTML=`
+<h2>📊 우주 증거 분석실</h2>
+<p>세 가지 우주론의 차이를 비교해 보세요.</p>
+<h3>빅뱅: 우주 팽창</h3>
+<canvas id="g1" width="500" height="140" style="width:100%;background:#071426"></canvas>
+<h3>정상 우주: 평균 밀도 유지</h3>
+<canvas id="g2" width="500" height="140" style="width:100%;background:#071426"></canvas>
+<h3>진동 우주: 팽창과 수축</h3>
+<canvas id="g3" width="500" height="140" style="width:100%;background:#071426"></canvas>
+<p>※ 그래프는 각 이론의 개념을 나타낸 설명용 모형입니다.</p>
+<button id="done">분석 완료</button>
+`;
+function graph(id,type,color){
+const c=document.getElementById(id),g=c.getContext('2d');
+g.strokeStyle=color;g.lineWidth=3;g.beginPath();
+for(let i=0;i<100;i++){
+const x=i*5,y=type===1?125-i*1.1:type===2?65:65-50*Math.sin(i/100*Math.PI*4);
+if(i===0)g.moveTo(x,y);else g.lineTo(x,y);
+}
+g.stroke();
+}
+graph('g1',1,'#68baff');
+graph('g2',2,'#e8bc70');
+graph('g3',3,'#b99bff');
+content.querySelector('#done').onclick=()=>{
+completed.add('lab');updateStatus();
+};
+panel.style.display='block';
+}
+
+function showReport(){
+content.innerHTML=`
+<h2>📋 최종 탐사 보고서</h2>
+<p>현재 관측 증거를 가장 잘 설명하는 이론은 무엇인가요?</p>
+<select id="theory" style="width:100%;padding:12px;background:#142943;color:white">
+<option>빅뱅 이론</option>
+<option>정상 우주론</option>
+<option>진동 우주론</option>
+</select>
+<textarea id="reason" placeholder="과학적 근거를 작성하세요." style="width:100%;height:110px;margin-top:12px"></textarea>
+<button id="submit">보고서 제출</button>
+<div id="result"></div>
+`;
+content.querySelector('#submit').onclick=()=>{
+const reason=content.querySelector('#reason').value;
+if(reason.length<10){alert('근거를 10자 이상 작성하세요.');return}
+completed.add('report');
+updateStatus();
+content.querySelector('#result').innerHTML='<p>🏅 보고서 제출 완료!</p>';
+};
+panel.style.display='block';
+}
+
+function updateStatus(){
+document.getElementById('stats').textContent='탐사 기록 '+completed.size+' / 5';
+}
+
+const keys={};
+let yaw=0,pitch=0,locked=false;
+document.addEventListener('keydown',e=>{
+keys[e.code]=true;
+if(e.code==='KeyE'&&active){
+if(active==='lab')showLab();
+else if(active==='report')showReport();
+else showResearch(active);
+}
+});
+document.addEventListener('keyup',e=>keys[e.code]=false);
+
+renderer.domElement.addEventListener('click',()=>{
+if(innerWidth>700&&panel.style.display!=='block')renderer.domElement.requestPointerLock();
+});
+document.addEventListener('pointerlockchange',()=>{
+locked=document.pointerLockElement===renderer.domElement;
+});
+document.addEventListener('mousemove',e=>{
+if(!locked)return;
+yaw-=e.movementX*.002;
+pitch=Math.max(-1.3,Math.min(1.3,pitch-e.movementY*.002));
+camera.rotation.order='YXZ';
+camera.rotation.y=yaw;
+camera.rotation.x=pitch;
+});
+
+const joystick={x:0,y:0};
+const mobile=document.getElementById('mobile');
+const stick=document.getElementById('stick');
+let joyId=null;
+
+mobile.addEventListener('pointerdown',e=>{
+joyId=e.pointerId;
+mobile.setPointerCapture(joyId);
+});
+mobile.addEventListener('pointermove',e=>{
+if(e.pointerId!==joyId)return;
+const r=mobile.getBoundingClientRect();
+let dx=e.clientX-(r.left+r.width/2);
+let dy=e.clientY-(r.top+r.height/2);
+const len=Math.min(38,Math.hypot(dx,dy));
+const a=Math.atan2(dy,dx);
+joystick.x=Math.cos(a)*len/38;
+joystick.y=Math.sin(a)*len/38;
+stick.style.left=33+joystick.x*38+'px';
+stick.style.top=33+joystick.y*38+'px';
+});
+function resetJoy(){
+joyId=null;joystick.x=0;joystick.y=0;
+stick.style.left='33px';stick.style.top='33px';
+}
+mobile.addEventListener('pointerup',resetJoy);
+mobile.addEventListener('pointercancel',resetJoy);
+
+// 모바일 시야 회전
+const look=document.getElementById('look');
+let lookId=null,lastX=0,lastY=0;
+look.addEventListener('pointerdown',e=>{
+lookId=e.pointerId;lastX=e.clientX;lastY=e.clientY;
+look.setPointerCapture(lookId);
+});
+look.addEventListener('pointermove',e=>{
+if(e.pointerId!==lookId)return;
+yaw-=(e.clientX-lastX)*.005;
+pitch=Math.max(-1.3,Math.min(1.3,pitch-(e.clientY-lastY)*.005));
+lastX=e.clientX;lastY=e.clientY;
+camera.rotation.order='YXZ';
+camera.rotation.y=yaw;camera.rotation.x=pitch;
+});
+look.addEventListener('pointerup',()=>lookId=null);
+
+function collision(x,z){
+return x<-7.2||x>7.2||z<-18||z>18;
+}
+function checkNearby(){
+let nearest=null,dist=Infinity;
+rooms.forEach(r=>{
+const d=Math.hypot(camera.position.x-r.x,camera.position.z-r.z);
+if(d<dist){dist=d;nearest=r;}
+});
+if(dist<3.5){
+active=nearest.id;
+document.getElementById('hint').style.display='block';
+document.getElementById('hint').textContent='E 키: '+nearest.name+' 조사하기';
+}else if(Math.abs(camera.position.z-18)<3&&Math.abs(camera.position.x)<3){
+active='report';
+document.getElementById('hint').style.display='block';
+document.getElementById('hint').textContent='E 키: 최종 보고서';
+}else{
+active=null;
+document.getElementById('hint').style.display='none';
+}
+}
+
+const clock=new THREE.Clock();
+function animate(){
+requestAnimationFrame(animate);
+const dt=Math.min(clock.getDelta(),.05);
+let f=0,s=0;
+if(keys.KeyW||keys.ArrowUp)f=1;
+if(keys.KeyS||keys.ArrowDown)f=-1;
+if(keys.KeyA||keys.ArrowLeft)s=-1;
+if(keys.KeyD||keys.ArrowRight)s=1;
+f-=joystick.y;s+=joystick.x;
+let dx=-Math.sin(yaw)*f+Math.cos(yaw)*s;
+let dz=-Math.cos(yaw)*f-Math.sin(yaw)*s;
+const len=Math.hypot(dx,dz);
+if(len>1){dx/=len;dz/=len}
+const nx=camera.position.x+dx*5.5*dt;
+const nz=camera.position.z+dz*5.5*dt;
+if(!collision(nx,camera.position.z))camera.position.x=nx;
+if(!collision(camera.position.x,nz))camera.position.z=nz;
+camera.position.y=1.7;
+checkNearby();
+stars.rotation.y+=dt*.001;
+renderer.render(scene,camera);
+}
+animate();
+
+document.getElementById('enter').onclick=()=>{
+document.getElementById('start').style.display='none';
+camera.position.set(0,1.7,8);
+if(innerWidth>700)renderer.domElement.requestPointerLock();
+};
+
+window.addEventListener('resize',()=>{
+camera.aspect=innerWidth/innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
